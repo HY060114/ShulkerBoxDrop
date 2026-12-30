@@ -1,8 +1,10 @@
 package enduraut.shulkerboxdrop;
 
+import org.bukkit.GameMode;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.ShulkerBox;
 import org.bukkit.event.EventHandler;
+import org.bukkit.event.EventPriority;
 import org.bukkit.event.Listener;
 import org.bukkit.event.block.BlockBreakEvent;
 import org.bukkit.inventory.Inventory;
@@ -32,13 +34,16 @@ public class BlockBreakListener implements Listener {
     /**
      * 破坏方块事件入口。
      *
-     * <p>仅在插件启用且被破坏方块为潜影盒时进入复制流程。</p>
+     * <p>仅在插件启用、事件未被取消、玩家处于非创造模式且被破坏方块为潜影盒时
+     * 进入复制流程。</p>
      *
      * @param event 方块破坏事件
      */
-    @EventHandler
+    @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
         if (!ShulkerBoxDrop.isEnabledPlugin()) return;
+        // 创造模式不参与计数与复制
+        if (event.getPlayer().getGameMode() == GameMode.CREATIVE) return;
         if (event.getBlock().getType().name().endsWith("SHULKER_BOX")) {
             dropShulkerBoxes(event);
         }
