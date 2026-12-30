@@ -10,9 +10,11 @@ import java.util.*;
 public class CommandHandler implements CommandExecutor, TabCompleter {
     private final ShulkerBoxDrop plugin;
 
-    private static final List<String> CATEGORIES = List.of(
-            "plugin", "player", "item", "whitelist", "threshold", "status", "reload"
-    );
+    private static final String PERMISSION_PREFIX = "shulkerboxdrop.";
+    private static final List<String> PLUGIN_ACTIONS = List.of("on", "off", "reload");
+    private static final List<String> PLAYER_ACTIONS = List.of("disable", "enable");
+    private static final List<String> ITEM_ACTIONS = List.of("add", "remove");
+    private static final List<String> WHITELIST_ACTIONS = List.of("on", "off");
 
     public CommandHandler(ShulkerBoxDrop plugin) {
         this.plugin = plugin;
@@ -34,8 +36,8 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             case "whitelist" -> handleWhitelist(sender, args);
             case "threshold" -> handleThreshold(sender, args);
             case "status"    -> showStatus(sender);
-            case "reload"    -> reloadConfig(sender);
-            default          -> sender.sendMessage("§c未知指令，使用 /sbd 查看帮助");
+            case "reload"    -> handleReload(sender);
+            default          -> sender.sendMessage("§c未知指令，使用 /shulkerboxdrop 查看帮助");
         }
         return true;
     }
@@ -44,28 +46,44 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
 
     private void handlePlugin(CommandSender sender, String[] args) {
         if (args.length < 2) {
-            sender.sendMessage("§e用法: /sbd plugin on|off|reload");
+            sender.sendMessage("§e用法: /shulkerboxdrop plugin on|off|reload");
             return;
         }
-        switch (args[1].toLowerCase()) {
-            case "on"     -> { ShulkerBoxDrop.setEnabledPlugin(true);  sender.sendMessage("§a插件已开启"); }
-            case "off"    -> { ShulkerBoxDrop.setEnabledPlugin(false); sender.sendMessage("§c插件已关闭"); }
+        String action = args[1].toLowerCase();
+        if (!PLUGIN_ACTIONS.contains(action)) {
+            sender.sendMessage("§e用法: /shulkerboxdrop plugin on|off|reload");
+            return;
+        }
+        if (!requirePermission(sender, "plugin." + action)) return;
+
+        switch (action) {
+            case "on" -> {
+                ShulkerBoxDrop.setEnabledPlugin(true);
+                sender.sendMessage("§a插件已开启");
+            }
+            case "off" -> {
+                ShulkerBoxDrop.setEnabledPlugin(false);
+                sender.sendMessage("§c插件已关闭");
+            }
             case "reload" -> reloadConfig(sender);
-            default       -> sender.sendMessage("§e用法: /sbd plugin on|off|reload");
+            default -> sender.sendMessage("§e用法: /shulkerboxdrop plugin on|off|reload");
         }
     }
 
     private void handlePlayer(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("shulkerboxdrop.admin")) {
-            sender.sendMessage("§c你没有权限！");
-            return;
-        }
         if (args.length < 3) {
-            sender.sendMessage("§e用法: /sbd player disable|enable <玩家名>");
+            sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名>");
             return;
         }
+        String action = args[1].toLowerCase();
+        if (!PLAYER_ACTIONS.contains(action)) {
+            sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名>");
+            return;
+        }
+        if (!requirePermission(sender, "player." + action)) return;
+
         UUID uuid = Bukkit.getOfflinePlayer(args[2]).getUniqueId();
-        switch (args[1].toLowerCase()) {
+        switch (action) {
             case "disable" -> {
                 plugin.addDisabledPlayer(uuid);
                 sender.sendMessage("§c已取消玩家 " + args[2] + " 的复制权限");
@@ -74,20 +92,23 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
                 plugin.removeDisabledPlayer(uuid);
                 sender.sendMessage("§a已恢复玩家 " + args[2] + " 的复制权限");
             }
-            default -> sender.sendMessage("§e用法: /sbd player disable|enable <玩家名>");
+            default -> sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名>");
         }
     }
 
     private void handleItem(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("shulkerboxdrop.admin")) {
-            sender.sendMessage("§c你没有权限！");
-            return;
-        }
         if (args.length < 3) {
-            sender.sendMessage("§e用法: /sbd item add|remove <物品id>");
+            sender.sendMessage("§e用法: /shulkerboxdrop item add|remove <物品id>");
             return;
         }
-        switch (args[1].toLowerCase()) {
+        String action = args[1].toLowerCase();
+        if (!ITEM_ACTIONS.contains(action)) {
+            sender.sendMessage("§e用法: /shulkerboxdrop item add|remove <物品id>");
+            return;
+        }
+        if (!requirePermission(sender, "item." + action)) return;
+
+        switch (action) {
             case "add" -> {
                 plugin.addAllowedItem(args[2]);
                 sender.sendMessage("§a已将物品 " + args[2] + " 添加到白名单");
@@ -99,34 +120,36 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
                     sender.sendMessage("§c物品 " + args[2] + " 不在白名单中");
                 }
             }
-            default -> sender.sendMessage("§e用法: /sbd item add|remove <物品id>");
+            default -> sender.sendMessage("§e用法: /shulkerboxdrop item add|remove <物品id>");
         }
     }
 
     private void handleWhitelist(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("shulkerboxdrop.admin")) {
-            sender.sendMessage("§c你没有权限！");
-            return;
-        }
         if (args.length < 2) {
-            sender.sendMessage("§e用法: /sbd whitelist on|off");
+            sender.sendMessage("§e用法: /shulkerboxdrop whitelist on|off");
             return;
         }
-        boolean mode = args[1].equalsIgnoreCase("on");
+        String action = args[1].toLowerCase();
+        if (!WHITELIST_ACTIONS.contains(action)) {
+            sender.sendMessage("§e用法: /shulkerboxdrop whitelist on|off");
+            return;
+        }
+        if (!requirePermission(sender, "whitelist." + action)) return;
+
+        boolean mode = action.equals("on");
         plugin.setWhitelistMode(mode);
         sender.sendMessage("§e白名单模式已设置为: " + (mode ? "开启" : "关闭"));
     }
 
     private void handleThreshold(CommandSender sender, String[] args) {
-        if (!sender.hasPermission("shulkerboxdrop.admin")) {
-            sender.sendMessage("§c你没有权限！");
-            return;
-        }
         if (args.length < 2) {
+            if (!requirePermission(sender, "threshold.view")) return;
             sender.sendMessage("§e当前阈值: " + plugin.getThreshold());
-            sender.sendMessage("§e修改: /sbd threshold <数字>");
+            sender.sendMessage("§e修改: /shulkerboxdrop threshold <数字>");
             return;
         }
+        if (!requirePermission(sender, "threshold.set")) return;
+
         try {
             int value = Integer.parseInt(args[1]);
             plugin.setThreshold(value);
@@ -139,12 +162,19 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
     // ── Shared handlers ───────────────────────────────────────────
 
     private void showStatus(CommandSender sender) {
+        if (!requirePermission(sender, "status")) return;
+
         sender.sendMessage("§6══ 插件状态 ══");
         sender.sendMessage("§e运行状态: " + (ShulkerBoxDrop.isEnabledPlugin() ? "§a开启" : "§c关闭"));
         sender.sendMessage("§e白名单模式: " + (plugin.isWhitelistMode() ? "§a开启" : "§c关闭"));
         sender.sendMessage("§e挖掘阈值: " + plugin.getThreshold());
         sender.sendMessage("§e白名单物品 (" + plugin.getAllowedItems().size() + "): " + plugin.getAllowedItems());
         sender.sendMessage("§e禁用玩家数: " + plugin.getDisabledPlayerCount());
+    }
+
+    private void handleReload(CommandSender sender) {
+        if (!requirePermission(sender, "reload")) return;
+        reloadConfig(sender);
     }
 
     private void reloadConfig(CommandSender sender) {
@@ -154,13 +184,62 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
 
     private void showHelp(CommandSender sender) {
         sender.sendMessage("§6══ ShulkerBoxDrop 帮助 ══");
-        sender.sendMessage("§e/sbd plugin on|off|reload   §7— 插件开关 & 重载配置");
-        sender.sendMessage("§e/sbd player disable|enable <玩家> §7— 禁用/恢复玩家复制权限");
-        sender.sendMessage("§e/sbd item add|remove <物品id>    §7— 添加/移除白名单物品");
-        sender.sendMessage("§e/sbd whitelist on|off            §7— 开关白名单模式");
-        sender.sendMessage("§e/sbd threshold [<数字>]          §7— 查看/设置挖掘阈值");
-        sender.sendMessage("§e/sbd status                      §7— 查看完整状态");
-        sender.sendMessage("§e/sbd reload                      §7— 重载配置文件");
+        sendHelpLine(sender, "plugin.on", "§e/shulkerboxdrop plugin on §7— 开启插件");
+        sendHelpLine(sender, "plugin.off", "§e/shulkerboxdrop plugin off §7— 关闭插件");
+        sendHelpLine(sender, "plugin.reload", "§e/shulkerboxdrop plugin reload §7— 重载配置");
+        sendHelpLine(sender, "player.disable", "§e/shulkerboxdrop player disable <玩家> §7— 禁用玩家复制权限");
+        sendHelpLine(sender, "player.enable", "§e/shulkerboxdrop player enable <玩家> §7— 恢复玩家复制权限");
+        sendHelpLine(sender, "item.add", "§e/shulkerboxdrop item add <物品id> §7— 添加白名单物品");
+        sendHelpLine(sender, "item.remove", "§e/shulkerboxdrop item remove <物品id> §7— 移除白名单物品");
+        sendHelpLine(sender, "whitelist.on", "§e/shulkerboxdrop whitelist on §7— 开启白名单模式");
+        sendHelpLine(sender, "whitelist.off", "§e/shulkerboxdrop whitelist off §7— 关闭白名单模式");
+        sendHelpLine(sender, "threshold.view", "§e/shulkerboxdrop threshold §7— 查看挖掘阈值");
+        sendHelpLine(sender, "threshold.set", "§e/shulkerboxdrop threshold <数字> §7— 设置挖掘阈值");
+        sendHelpLine(sender, "status", "§e/shulkerboxdrop status §7— 查看插件状态");
+        sendHelpLine(sender, "reload", "§e/shulkerboxdrop reload §7— 重载配置");
+    }
+
+    private void sendHelpLine(CommandSender sender, String node, String message) {
+        if (hasPermission(sender, node)) sender.sendMessage(message);
+    }
+
+    // ── Permission helpers ────────────────────────────────────────
+
+    private boolean hasPermission(CommandSender sender, String node) {
+        return sender.hasPermission(PERMISSION_PREFIX + node);
+    }
+
+    private boolean requirePermission(CommandSender sender, String node) {
+        if (hasPermission(sender, node)) return true;
+        sender.sendMessage("§c你没有权限！");
+        return false;
+    }
+
+    private boolean hasAnyPermission(CommandSender sender, String prefix, List<String> actions) {
+        for (String action : actions) {
+            if (hasPermission(sender, prefix + action)) return true;
+        }
+        return false;
+    }
+
+    private List<String> filterByPermission(CommandSender sender, String prefix, List<String> actions) {
+        List<String> allowed = new ArrayList<>();
+        for (String action : actions) {
+            if (hasPermission(sender, prefix + action)) allowed.add(action);
+        }
+        return allowed;
+    }
+
+    private List<String> allowedCategories(CommandSender sender) {
+        List<String> categories = new ArrayList<>();
+        if (hasAnyPermission(sender, "plugin.", PLUGIN_ACTIONS)) categories.add("plugin");
+        if (hasAnyPermission(sender, "player.", PLAYER_ACTIONS)) categories.add("player");
+        if (hasAnyPermission(sender, "item.", ITEM_ACTIONS)) categories.add("item");
+        if (hasAnyPermission(sender, "whitelist.", WHITELIST_ACTIONS)) categories.add("whitelist");
+        if (hasPermission(sender, "threshold.view") || hasPermission(sender, "threshold.set")) categories.add("threshold");
+        if (hasPermission(sender, "status")) categories.add("status");
+        if (hasPermission(sender, "reload")) categories.add("reload");
+        return categories;
     }
 
     // ── Tab completion ─────────────────────────────────────────────
@@ -170,17 +249,19 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         List<String> completions = new ArrayList<>();
 
         if (args.length == 1) {
-            return filterPrefix(CATEGORIES, args[0]);
+            return filterPrefix(allowedCategories(sender), args[0]);
         }
 
         switch (args[0].toLowerCase()) {
             case "plugin" -> {
-                if (args.length == 2) completions = filterPrefix(List.of("on", "off", "reload"), args[1]);
+                if (args.length == 2) {
+                    completions = filterPrefix(filterByPermission(sender, "plugin.", PLUGIN_ACTIONS), args[1]);
+                }
             }
             case "player" -> {
                 if (args.length == 2) {
-                    completions = filterPrefix(List.of("disable", "enable"), args[1]);
-                } else if (args.length == 3) {
+                    completions = filterPrefix(filterByPermission(sender, "player.", PLAYER_ACTIONS), args[1]);
+                } else if (args.length == 3 && hasActionPermission(sender, "player.", PLAYER_ACTIONS, args[1])) {
                     for (Player player : Bukkit.getOnlinePlayers()) {
                         String name = player.getName();
                         if (name.toLowerCase().startsWith(args[2].toLowerCase())) {
@@ -191,16 +272,17 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
             }
             case "item" -> {
                 if (args.length == 2) {
-                    completions = filterPrefix(List.of("add", "remove"), args[1]);
-                } else if (args.length == 3) {
-                    if (args[1].equalsIgnoreCase("add")) {
+                    completions = filterPrefix(filterByPermission(sender, "item.", ITEM_ACTIONS), args[1]);
+                } else if (args.length == 3 && hasActionPermission(sender, "item.", ITEM_ACTIONS, args[1])) {
+                    String action = args[1].toLowerCase();
+                    if (action.equals("add")) {
                         for (Material material : Material.values()) {
                             String key = material.getKey().toString();
                             if (key.startsWith(args[2].toLowerCase())) {
                                 completions.add(key);
                             }
                         }
-                    } else if (args[1].equalsIgnoreCase("remove")) {
+                    } else if (action.equals("remove")) {
                         for (String item : plugin.getAllowedItems()) {
                             if (item.startsWith(args[2].toLowerCase())) {
                                 completions.add(item);
@@ -210,14 +292,23 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
                 }
             }
             case "whitelist" -> {
-                if (args.length == 2) completions = filterPrefix(List.of("on", "off"), args[1]);
+                if (args.length == 2) {
+                    completions = filterPrefix(filterByPermission(sender, "whitelist.", WHITELIST_ACTIONS), args[1]);
+                }
             }
             case "threshold" -> {
-                if (args.length == 2) completions.add("<数字>");
+                if (args.length == 2 && hasPermission(sender, "threshold.set")) {
+                    completions.add("<数字>");
+                }
             }
         }
 
         return completions;
+    }
+
+    private boolean hasActionPermission(CommandSender sender, String prefix, List<String> actions, String action) {
+        String normalized = action.toLowerCase();
+        return actions.contains(normalized) && hasPermission(sender, prefix + normalized);
     }
 
     private static List<String> filterPrefix(List<String> options, String prefix) {

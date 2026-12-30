@@ -25,17 +25,23 @@ This is a Spigot 1.20 plugin (Java 17). The plugin duplicates a shulker box (inc
 
 **Per-player state cleanup:** Both `PlayerQuitListener` and `PlayerWorldChangeListener` clear a player's break counter from `BlockBreakListener` when they quit or change worlds (both are Java `record` listeners holding a reference to `BlockBreakListener`).
 
-**Commands (`CommandHandler`):** `/shulkerboxdrop` (alias `/sbd`) uses two-level dispatch. Each category has its own permission node (all default `op` except `status` which defaults to `true`). Tab completion hides categories the sender lacks permission for; `/sbd help` also filters by permission.
+**Commands (`CommandHandler`):** `/shulkerboxdrop` uses two-level dispatch. Every action has its own permission node (all default `op`); Tab completion and the no-argument help output filter entries by permission.
 
-| Category | Subcommand | Permission node |
-|---|---|---|
-| `plugin on\|off` | 开关插件 | `shulkerboxdrop.plugin` |
-| `player disable\|enable <name>` | 禁用/恢复玩家复制权限 | `shulkerboxdrop.player` |
-| `item add\|remove <id>` | 添加/移除白名单物品 | `shulkerboxdrop.item` |
-| `whitelist on\|off` | 开关白名单模式 | `shulkerboxdrop.whitelist` |
-| `threshold [<N>]` | 查看/设置挖掘阈值 | `shulkerboxdrop.threshold` |
-| `status` | 查看完整状态（含禁用玩家 UUID） | `shulkerboxdrop.status` |
-| `reload` | 重载配置文件 | `shulkerboxdrop.reload` |
+| Command | Permission node |
+|---|---|
+| `plugin on` | `shulkerboxdrop.plugin.on` |
+| `plugin off` | `shulkerboxdrop.plugin.off` |
+| `plugin reload` | `shulkerboxdrop.plugin.reload` |
+| `player disable <name>` | `shulkerboxdrop.player.disable` |
+| `player enable <name>` | `shulkerboxdrop.player.enable` |
+| `item add <id>` | `shulkerboxdrop.item.add` |
+| `item remove <id>` | `shulkerboxdrop.item.remove` |
+| `whitelist on` | `shulkerboxdrop.whitelist.on` |
+| `whitelist off` | `shulkerboxdrop.whitelist.off` |
+| `threshold` | `shulkerboxdrop.threshold.view` |
+| `threshold <N>` | `shulkerboxdrop.threshold.set` |
+| `status` | `shulkerboxdrop.status` |
+| `reload` | `shulkerboxdrop.reload` |
 
 **Config (`config.yml`):**
 - `shulkerbox-break-threshold` (int, default 10)
