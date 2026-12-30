@@ -2,6 +2,7 @@ package enduraut.shulkerboxdrop;
 
 import org.bukkit.Bukkit;
 import org.bukkit.Material;
+import org.bukkit.OfflinePlayer;
 import org.bukkit.command.*;
 import org.bukkit.entity.Player;
 
@@ -58,11 +59,11 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
 
         switch (action) {
             case "on" -> {
-                ShulkerBoxDrop.setEnabledPlugin(true);
+                plugin.setEnabledPlugin(true);
                 sender.sendMessage("§a插件已开启");
             }
             case "off" -> {
-                ShulkerBoxDrop.setEnabledPlugin(false);
+                plugin.setEnabledPlugin(false);
                 sender.sendMessage("§c插件已关闭");
             }
             case "reload" -> reloadConfig(sender);
@@ -72,17 +73,21 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
 
     private void handlePlayer(CommandSender sender, String[] args) {
         if (args.length < 3) {
-            sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名>");
+            sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名|UUID>");
             return;
         }
         String action = args[1].toLowerCase();
         if (!PLAYER_ACTIONS.contains(action)) {
-            sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名>");
+            sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名|UUID>");
             return;
         }
         if (!requirePermission(sender, "player." + action)) return;
 
-        UUID uuid = Bukkit.getOfflinePlayer(args[2]).getUniqueId();
+        UUID uuid = resolvePlayerId(args[2]);
+        if (uuid == null) {
+            sender.sendMessage("§c找不到玩家: " + args[2]);
+            return;
+        }
         switch (action) {
             case "disable" -> {
                 plugin.addDisabledPlayer(uuid);
@@ -92,7 +97,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
                 plugin.removeDisabledPlayer(uuid);
                 sender.sendMessage("§a已恢复玩家 " + args[2] + " 的复制权限");
             }
-            default -> sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名>");
+            default -> sender.sendMessage("§e用法: /shulkerboxdrop player disable|enable <玩家名|UUID>");
         }
     }
 
@@ -108,16 +113,25 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         }
         if (!requirePermission(sender, "item." + action)) return;
 
+        String key = ShulkerBoxDrop.normalizeItemKey(args[2]);
+        if (key == null) {
+            sender.sendMessage("§c无效的物品 ID: " + args[2]);
+            return;
+        }
+
         switch (action) {
             case "add" -> {
-                plugin.addAllowedItem(args[2]);
-                sender.sendMessage("§a已将物品 " + args[2] + " 添加到白名单");
+                if (plugin.addAllowedItem(key)) {
+                    sender.sendMessage("§a已将物品 " + key + " 添加到白名单");
+                } else {
+                    sender.sendMessage("§c物品 " + key + " 已在白名单中");
+                }
             }
             case "remove" -> {
-                if (plugin.removeAllowedItem(args[2])) {
-                    sender.sendMessage("§a已将物品 " + args[2] + " 从白名单移除");
+                if (plugin.removeAllowedItem(key)) {
+                    sender.sendMessage("§a已将物品 " + key + " 从白名单移除");
                 } else {
-                    sender.sendMessage("§c物品 " + args[2] + " 不在白名单中");
+                    sender.sendMessage("§c物品 " + key + " 不在白名单中");
                 }
             }
             default -> sender.sendMessage("§e用法: /shulkerboxdrop item add|remove <物品id>");
@@ -152,7 +166,10 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
 
         try {
             int value = Integer.parseInt(args[1]);
-            plugin.setThreshold(value);
+            if (!plugin.setThreshold(value)) {
+                sender.sendMessage("§c阈值必须大于 0！");
+                return;
+            }
             sender.sendMessage("§a阈值已设置为 " + value);
         } catch (NumberFormatException e) {
             sender.sendMessage("§c请输入有效数字！");
@@ -165,7 +182,7 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         if (!requirePermission(sender, "status")) return;
 
         sender.sendMessage("§6══ 插件状态 ══");
-        sender.sendMessage("§e运行状态: " + (ShulkerBoxDrop.isEnabledPlugin() ? "§a开启" : "§c关闭"));
+        sender.sendMessage("§e运行状态: " + (plugin.isEnabledPlugin() ? "§a开启" : "§c关闭"));
         sender.sendMessage("§e白名单模式: " + (plugin.isWhitelistMode() ? "§a开启" : "§c关闭"));
         sender.sendMessage("§e挖掘阈值: " + plugin.getThreshold());
         sender.sendMessage("§e白名单物品 (" + plugin.getAllowedItems().size() + "): " + plugin.getAllowedItems());
@@ -187,8 +204,8 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
         sendHelpLine(sender, "plugin.on", "§e/shulkerboxdrop plugin on §7— 开启插件");
         sendHelpLine(sender, "plugin.off", "§e/shulkerboxdrop plugin off §7— 关闭插件");
         sendHelpLine(sender, "plugin.reload", "§e/shulkerboxdrop plugin reload §7— 重载配置");
-        sendHelpLine(sender, "player.disable", "§e/shulkerboxdrop player disable <玩家> §7— 禁用玩家复制权限");
-        sendHelpLine(sender, "player.enable", "§e/shulkerboxdrop player enable <玩家> §7— 恢复玩家复制权限");
+        sendHelpLine(sender, "player.disable", "§e/shulkerboxdrop player disable <玩家|UUID> §7— 禁用玩家复制权限");
+        sendHelpLine(sender, "player.enable", "§e/shulkerboxdrop player enable <玩家|UUID> §7— 恢复玩家复制权限");
         sendHelpLine(sender, "item.add", "§e/shulkerboxdrop item add <物品id> §7— 添加白名单物品");
         sendHelpLine(sender, "item.remove", "§e/shulkerboxdrop item remove <物品id> §7— 移除白名单物品");
         sendHelpLine(sender, "whitelist.on", "§e/shulkerboxdrop whitelist on §7— 开启白名单模式");
@@ -309,6 +326,20 @@ public class CommandHandler implements CommandExecutor, TabCompleter {
     private boolean hasActionPermission(CommandSender sender, String prefix, List<String> actions, String action) {
         String normalized = action.toLowerCase();
         return actions.contains(normalized) && hasPermission(sender, prefix + normalized);
+    }
+
+    private static UUID resolvePlayerId(String input) {
+        try {
+            return UUID.fromString(input);
+        } catch (IllegalArgumentException ignored) {
+        }
+        for (Player online : Bukkit.getOnlinePlayers()) {
+            if (online.getName().equalsIgnoreCase(input)) return online.getUniqueId();
+        }
+        for (OfflinePlayer offline : Bukkit.getOfflinePlayers()) {
+            if (input.equalsIgnoreCase(offline.getName())) return offline.getUniqueId();
+        }
+        return null;
     }
 
     private static List<String> filterPrefix(List<String> options, String prefix) {

@@ -1,6 +1,7 @@
 package enduraut.shulkerboxdrop;
 
 import org.bukkit.GameMode;
+import org.bukkit.Material;
 import org.bukkit.block.BlockState;
 import org.bukkit.block.ShulkerBox;
 import org.bukkit.event.EventHandler;
@@ -11,22 +12,22 @@ import org.bukkit.inventory.Inventory;
 import org.bukkit.inventory.ItemStack;
 import org.bukkit.inventory.meta.BlockStateMeta;
 import org.bukkit.inventory.meta.ItemMeta;
+import org.bukkit.loot.LootTable;
 
-import java.util.*;
+import java.util.List;
+import java.util.UUID;
 
 /**
  * 方块破坏监听器，插件核心逻辑所在。
  *
- * <p>统计每个玩家连续破坏潜影盒的数量，达到阈值后复制该潜影盒
- * （连同其内部物品）并在原地自然掉落。玩家退出或切换世界时，
- * 对应计数会由 {@link PlayerQuitListener} 与 {@link PlayerWorldChangeListener} 清理。</p>
+ * <p>累计每个玩家破坏潜影盒的数量，达到阈值后复制该潜影盒
+ * （包含内部物品与容器元数据）并在原地自然掉落。计数会持久化，
+ * 玩家退出或切换世界不会清零。</p>
  */
 public class BlockBreakListener implements Listener {
     private final ShulkerBoxDrop plugin;
-    /** 按玩家 UUID 记录的连续破坏潜影盒计数 */
-    private final Map<UUID, Integer> shulkerBoxCount = new HashMap<>();
 
-    /** @param plugin 插件主类实例，用于读取配置与禁用玩家状态 */
+    /** @param plugin 插件主类实例，用于读取配置与计数器 */
     public BlockBreakListener(ShulkerBoxDrop plugin) {
         this.plugin = plugin;
     }
@@ -41,7 +42,7 @@ public class BlockBreakListener implements Listener {
      */
     @EventHandler(priority = EventPriority.MONITOR, ignoreCancelled = true)
     public void onBlockBreak(BlockBreakEvent event) {
-        if (!ShulkerBoxDrop.isEnabledPlugin()) return;
+        if (!plugin.isEnabledPlugin()) return;
         // 创造模式不参与计数与复制
         if (event.getPlayer().getGameMode() == GameMode.CREATIVE) return;
         if (event.getBlock().getType().name().endsWith("SHULKER_BOX")) {
@@ -60,8 +61,8 @@ public class BlockBreakListener implements Listener {
         // 检查玩家是否被禁用复制权限
         if (plugin.isDisabledPlayer(playerUUID)) return;
 
-        int count = shulkerBoxCount.getOrDefault(playerUUID, 0);
-        count++;
+        PlayerCounterStore counterStore = plugin.getCounterStore();
+        int count = counterStore.get(playerUUID) + 1;
 
         if (count >= plugin.getThreshold()) {
             BlockState blockState = event.getBlock().getState();
@@ -70,34 +71,67 @@ public class BlockBreakListener implements Listener {
 
                 // 检查物品是否符合白名单逻辑
                 if (!checkShulkerBoxContents(inventory)) {
-                    shulkerBoxCount.put(playerUUID, 0);
+                    counterStore.set(playerUUID, 0);
                     return;
                 }
 
-                // 通过 BlockStateMeta 将潜影盒内容物复制到新的物品堆
-                ItemStack itemStack = new ItemStack(event.getBlock().getType(), 1);
-                ItemMeta itemMeta = itemStack.getItemMeta();
-
-                if (itemMeta instanceof BlockStateMeta blockStateMeta) {
-                    BlockState blockStateCopy = blockStateMeta.getBlockState();
-                    if (blockStateCopy instanceof ShulkerBox shulkerBoxCopy) {
-                        shulkerBoxCopy.getInventory().setContents(inventory.getContents());
-                        blockStateMeta.setBlockState(shulkerBoxCopy);
-                        itemStack.setItemMeta(blockStateMeta);
-                    }
+                ItemStack itemStack = createShulkerBoxItem(event.getBlock().getType(), shulkerBox);
+                if (itemStack != null) {
+                    event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), itemStack);
                 }
-
-                event.getBlock().getWorld().dropItemNaturally(event.getBlock().getLocation(), itemStack);
             }
             count = 0;
         }
-        shulkerBoxCount.put(playerUUID, count);
+        counterStore.set(playerUUID, count);
+    }
+
+    /**
+     * 创建一个内容与源方块一致的潜影盒物品，并复制容器元数据。
+     *
+     * @param type   潜影盒类型
+     * @param source 被破坏的潜影盒方块状态
+     * @return 复制出的物品；元数据不可用时返回 null
+     */
+    private ItemStack createShulkerBoxItem(Material type, ShulkerBox source) {
+        ItemStack itemStack = new ItemStack(type, 1);
+        ItemMeta itemMeta = itemStack.getItemMeta();
+
+        if (!(itemMeta instanceof BlockStateMeta blockStateMeta)) return null;
+        BlockState blockStateCopy = blockStateMeta.getBlockState();
+        if (!(blockStateCopy instanceof ShulkerBox shulkerBoxCopy)) return null;
+
+        copyShulkerBoxState(source, shulkerBoxCopy);
+
+        blockStateMeta.setBlockState(shulkerBoxCopy);
+        String customName = source.getCustomName();
+        if (customName != null) {
+            blockStateMeta.setDisplayName(customName);
+        }
+        itemStack.setItemMeta(blockStateMeta);
+        return itemStack;
+    }
+
+    /**
+     * 将源潜影盒的内部物品与容器元数据复制到目标方块状态。
+     *
+     * @param source 源潜影盒
+     * @param target 目标潜影盒
+     */
+    static void copyShulkerBoxState(ShulkerBox source, ShulkerBox target) {
+        target.getInventory().setContents(source.getInventory().getContents());
+        target.setCustomName(source.getCustomName());
+        target.setLock(source.getLock());
+        LootTable lootTable = source.getLootTable();
+        if (lootTable != null) {
+            target.setLootTable(lootTable);
+            target.setSeed(source.getSeed());
+        }
     }
 
     /**
      * 校验潜影盒内容是否符合复制条件。
      *
-     * <p>白名单模式下，盒内所有物品都必须在白名单中；否则直接放行。</p>
+     * <p>白名单模式下，盒内所有物品都必须在白名单中；否则不允许复制。</p>
      *
      * @param inventory 潜影盒的物品栏
      * @return 是否允许复制
@@ -109,19 +143,8 @@ public class BlockBreakListener implements Listener {
         for (ItemStack item : inventory.getContents()) {
             if (item == null) continue;
             String id = item.getType().getKey().toString(); // 例如 minecraft:oak_planks
-            if (whitelistMode) {
-                if (!allowed.contains(id)) return false;
-            }
+            if (whitelistMode && !allowed.contains(id)) return false;
         }
         return true;
-    }
-
-    /**
-     * 清除指定玩家的破坏计数。
-     *
-     * @param playerUUID 玩家 UUID
-     */
-    public void clearPlayerData(UUID playerUUID) {
-        shulkerBoxCount.remove(playerUUID);
     }
 }

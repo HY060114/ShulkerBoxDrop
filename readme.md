@@ -1,33 +1,63 @@
 # ShulkerBoxDrop 使用说明
 
-## 使用说明
+## 功能
 
-1. **安装插件**  
-   下载最新版本的 `.jar` 文件，放入服务器 `plugins/` 目录。
+玩家累计破坏潜影盒达到配置阈值后，系统会额外掉落一个与本次被破坏潜影盒内容一致的复制品，并清零该玩家计数。
 
-2. **启动服务器**  
-   重启或执行 `/reload` 加载插件。首次运行会自动生成配置文件。
-
-3. **配置（可选）**  
-   编辑 `plugins/ShulkerBoxDrop/config.yml` 文件：
-   - `threshold`：触发复制所需的累计挖掘数量（默认 `10`）。
-   - `enable-message`：是否在触发时发送提示（默认 `true`）。
-   - `message`：自定义提示消息（支持颜色代码，如 `&a`）。
-
-4. **在游戏中使用**  
-   玩家正常挖掘潜影盒，累计达到 `threshold` 设定值时，系统会额外掉落一个与当前挖掘的潜影盒完全一致的复制品，并重置计数。
-
----
-
-## 注意事项
-
-- 复制品是玩家挖掘的**第 n 个**潜影盒的精确副本（包含内部物品、名称、附魔等所有 NBT 数据）。
-- 每位玩家的挖掘计数**独立**，互不干扰。
-- 服务器重启后计数数据**不会丢失**（自动保存）。
+- 计数按玩家 UUID 累计；破坏其他方块不会清零。
+- 计数会保存到 `plugins/ShulkerBoxDrop/counts.yml`，退出、切换世界、服务器重启后仍保留。
+- 被其他插件取消的破坏事件不会计数，也不会触发复制。
+- 创造模式玩家不计数、不复制。
+- 复制品包含内部物品，并复制潜影盒方块的自定义名称、锁定等容器元数据。
 - 支持所有 16 种染色潜影盒及未染色版本。
-- 目前仅支持 Minecraft 1.20.x 版本及 Spigot/Paper/Folia 核心。
+- 支持 Minecraft 1.20.x 的 Spigot/Paper 服务端；不再声明支持 Folia。
 
----
+## 安装
+
+1. 下载最新版本的 `.jar` 文件。
+2. 将 JAR 放入服务器 `plugins/` 目录。
+3. 启动服务器，首次运行会自动生成配置文件。
+4. 如需修改配置，编辑 `plugins/ShulkerBoxDrop/config.yml` 后执行 `/shulkerboxdrop reload` 或重启服务器。
+
+## 配置
+
+`plugins/ShulkerBoxDrop/config.yml`：
+
+- `enabled`：插件总开关，默认 `true`。通过 `/shulkerboxdrop plugin on|off` 修改后会持久化，服务器重启后保持最后一次状态。
+- `shulkerbox-break-threshold`：累计挖掘阈值，必须大于 0，默认 `10`。
+- `whitelist-mode`：白名单模式开关，默认 `false`。
+- `allowed-items`：白名单物品 ID 列表，默认空。支持 `minecraft:oak_planks` 或 `oak_planks`，保存时会规范化为完整 ID；非法物品会被拒绝。
+- `disabled-players`：禁用复制权限的玩家 UUID 列表，默认空。
+
+玩家累计计数保存在 `plugins/ShulkerBoxDrop/counts.yml`，与配置文件分开。
+
+## 命令与权限
+
+命令只有 `/shulkerboxdrop`，不提供 `/sbd` 别名。所有权限节点默认 `op`，控制台默认拥有全部权限；可在权限插件中按节点分别授予。
+
+| 命令 | 说明 | 权限节点 |
+|---|---|---|
+| `/shulkerboxdrop` | 显示当前玩家有权限使用的命令帮助 | 无 |
+| `/shulkerboxdrop plugin on` | 开启插件复制逻辑 | `shulkerboxdrop.plugin.on` |
+| `/shulkerboxdrop plugin off` | 关闭插件复制逻辑 | `shulkerboxdrop.plugin.off` |
+| `/shulkerboxdrop plugin reload` | 重载配置文件 | `shulkerboxdrop.plugin.reload` |
+| `/shulkerboxdrop reload` | 重载配置文件 | `shulkerboxdrop.reload` |
+| `/shulkerboxdrop status` | 查看插件状态 | `shulkerboxdrop.status` |
+| `/shulkerboxdrop player disable <玩家名\|UUID>` | 禁用玩家的复制权限 | `shulkerboxdrop.player.disable` |
+| `/shulkerboxdrop player enable <玩家名\|UUID>` | 恢复玩家的复制权限 | `shulkerboxdrop.player.enable` |
+| `/shulkerboxdrop item add <物品id>` | 添加白名单物品 | `shulkerboxdrop.item.add` |
+| `/shulkerboxdrop item remove <物品id>` | 移除白名单物品 | `shulkerboxdrop.item.remove` |
+| `/shulkerboxdrop whitelist on` | 开启白名单模式 | `shulkerboxdrop.whitelist.on` |
+| `/shulkerboxdrop whitelist off` | 关闭白名单模式 | `shulkerboxdrop.whitelist.off` |
+| `/shulkerboxdrop threshold` | 查看挖掘阈值 | `shulkerboxdrop.threshold.view` |
+| `/shulkerboxdrop threshold <数字>` | 设置挖掘阈值 | `shulkerboxdrop.threshold.set` |
+
+补充说明：
+
+- `player` 子命令支持 UUID、在线玩家名和服务器离线缓存中的玩家名。
+- 白名单模式下，潜影盒内所有非空物品都必须在 `allowed-items` 中；达到阈值但校验失败时，本次不会复制，并会将计数清零。
+- 阈值设置为 0 或负数会被拒绝；配置文件中若出现无效阈值，插件按默认值 `10` 处理。
+- 被其他插件取消的方块破坏事件，以及创造模式玩家的破坏，都不会增加计数。
 
 ## 许可证
 
